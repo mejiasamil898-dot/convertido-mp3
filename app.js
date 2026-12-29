@@ -22,7 +22,8 @@ function setStatus(message, isError = false) {
 
 function selectFile(file) {
   if (!file) return;
-  if (!file.type.startsWith("audio/") && !file.type.startsWith("video/")) {
+  const supportedExtension = /\.(mp3|wav|m4a|aac|ogg|oga|flac|mp4|webm|mov|m4v|3gp)$/i.test(file.name);
+  if (!file.type.startsWith("audio/") && !file.type.startsWith("video/") && !supportedExtension) {
     setStatus("Elige un archivo de audio o video.", true);
     return;
   }
@@ -58,6 +59,131 @@ function toInt16(samples, start, end) {
   return result;
 }
 
+function isVideoFile(file) {
+  return file.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|3gp)$/i.test(file.name);
+}
+
+function isMobileBrowser() {
+  const userAgent = window.navigator.userAgent || "";
+  return /Android|iPhone|iPad|iPod/i.test(userAgent)
+    || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+}
+
+function encodeWithMediaElement(file, audioContext, bitrate) {
+  if (!window.lamejs?.Mp3Encoder) {
+    return Promise.reject(new Error("No se pudo cargar el codificador MP3. Revisa tu conexión a internet e inténtalo otra vez."));
+  }
+
+  return new Promise((resolve, reject) => {
+    const media = document.createElement(isVideoFile(file) ? "video" : "audio");
+    const sourceUrl = URL.createObjectURL(file);
+    const chunks = [];
+    let encoder = null;
+    let settled = false;
+    let source;
+    let processor;
+    let silentGain;
+
+    const cleanup = () => {
+      media.pause();
+      media.removeEventListener("ended", onEnded);
+      media.removeEventListener("error", onError);
+      media.removeEventListener("timeupdate", onTimeUpdate);
+      if (processor) {
+        processor.onaudioprocess = null;
+        processor.disconnect();
+      }
+      if (source) source.disconnect();
+      if (silentGain) silentGain.disconnect();
+      media.remove();
+      URL.revokeObjectURL(sourceUrl);
+    };
+
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+
+    const onEnded = () => {
+      if (!encoder) {
+        fail(new Error("No se encontró audio compatible en el archivo."));
+        return;
+      }
+      const finalChunk = encoder.flush();
+      if (finalChunk.length > 0) chunks.push(finalChunk);
+      settled = true;
+      cleanup();
+      resolve(new Blob(chunks, { type: "audio/mpeg" }));
+    };
+
+    const onError = () => {
+      fail(new Error("El dispositivo no pudo leer este formato. Prueba con un MP4/MOV con audio o un archivo MP3, M4A o WAV."));
+    };
+
+    const onTimeUpdate = () => {
+      if (Number.isFinite(media.duration) && media.duration > 0) {
+        const progress = Math.min(99, Math.floor((media.currentTime / media.duration) * 100));
+        setStatus(`Convirtiendo en este dispositivo… ${progress}%`);
+      }
+    };
+
+    try {
+      media.preload = "auto";
+      media.playsInline = true;
+      media.setAttribute("playsinline", "");
+      media.setAttribute("webkit-playsinline", "");
+      media.style.position = "fixed";
+      media.style.width = "1px";
+      media.style.height = "1px";
+      media.style.opacity = "0";
+      media.style.pointerEvents = "none";
+      document.body.append(media);
+
+      source = audioContext.createMediaElementSource(media);
+      processor = audioContext.createScriptProcessor(4096, 2, 2);
+      silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+
+      processor.onaudioprocess = (event) => {
+        const input = event.inputBuffer;
+        const channelCount = Math.min(input.numberOfChannels, 2);
+        if (channelCount === 0) return;
+        if (!encoder) {
+          encoder = new window.lamejs.Mp3Encoder(channelCount, audioContext.sampleRate, bitrate);
+        }
+
+        const left = toInt16(input.getChannelData(0), 0, input.length);
+        const encoded = channelCount === 2
+          ? encoder.encodeBuffer(left, toInt16(input.getChannelData(1), 0, input.length))
+          : encoder.encodeBuffer(left);
+        if (encoded.length > 0) chunks.push(encoded);
+      };
+
+      media.addEventListener("ended", onEnded);
+      media.addEventListener("error", onError);
+      media.addEventListener("timeupdate", onTimeUpdate);
+      media.src = sourceUrl;
+      media.load();
+
+      const resumePromise = audioContext.resume();
+      const playPromise = media.play();
+      Promise.all([resumePromise, playPromise]).catch((error) => {
+        const message = error.name === "NotAllowedError"
+          ? "El navegador bloqueó la reproducción. Pulsa Convertir de nuevo y mantén esta página abierta."
+          : "No se pudo iniciar la lectura del archivo en este dispositivo.";
+        fail(new Error(message));
+      });
+    } catch (error) {
+      fail(new Error("Este navegador no puede procesar este archivo. Prueba con MP3, M4A o WAV."));
+    }
+  });
+}
+
 function encodeMp3(audioBuffer, bitrate) {
   if (!window.lamejs?.Mp3Encoder) {
     throw new Error("No se pudo cargar el codificador MP3.");
@@ -91,10 +217,27 @@ async function extractAudio() {
   let audioContext;
   try {
     const bitrate = Number(bitrateSelect.value);
-    audioContext = new AudioContext();
-    const audioData = await selectedFile.arrayBuffer();
-    const decoded = await audioContext.decodeAudioData(audioData);
-    const mp3 = encodeMp3(decoded, bitrate);
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      throw new Error("Tu navegador no admite la conversión de audio. Prueba con la versión más reciente de Safari o Chrome.");
+    }
+    audioContext = new AudioContextClass();
+    const useMediaDecoder = isVideoFile(selectedFile) || isMobileBrowser();
+    let mp3;
+    if (useMediaDecoder) {
+      setStatus("Preparando el audio… Mantén esta página abierta durante la conversión.");
+      mp3 = await encodeWithMediaElement(selectedFile, audioContext, bitrate);
+    } else {
+      try {
+        const audioData = await selectedFile.arrayBuffer();
+        const decoded = await audioContext.decodeAudioData(audioData);
+        mp3 = encodeMp3(decoded, bitrate);
+      } catch (decodeError) {
+        console.warn("El decodificador directo no pudo leer el archivo; se probará el reproductor del dispositivo.", decodeError);
+        setStatus("Probando un método compatible con más formatos…");
+        mp3 = await encodeWithMediaElement(selectedFile, audioContext, bitrate);
+      }
+    }
     const url = URL.createObjectURL(mp3);
     const link = document.createElement("a");
     const baseName = selectedFile.name.replace(/\.[^.]+$/, "") || "audio";
@@ -105,7 +248,7 @@ async function extractAudio() {
     setStatus(`¡Listo! Se descargó el MP3 a ${bitrate} kbps.`);
   } catch (error) {
     console.error("No se pudo procesar el archivo de audio.", error);
-    setStatus(error.message || "No se pudo convertir este archivo a MP3.", true);
+    setStatus(error.message || "No se pudo convertir el archivo. Prueba con MP3, M4A, WAV o un MP4/MOV con audio.", true);
   } finally {
     if (audioContext && audioContext.state !== "closed") await audioContext.close();
     convertButton.disabled = false;
