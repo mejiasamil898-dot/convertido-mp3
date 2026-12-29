@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111827">
+    <title>CONVERTIDO Mp3</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="page">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="CONVERTIDO Mp3, inicio">
+          <img class="brand-logo" src="logo.png" alt="Convertidor MP3">
+        </a>
+        <span class="privacy"><span aria-hidden="true"></span> Procesamiento privado</span>
+      </header>
+
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">CONVIERTE TUS PROPIOS ARCHIVOS</p>
+        <h1 id="page-title">Descarga tu audio <span>en MP3.</span></h1>
+        <p class="intro">Sube un archivo de video o audio propio o autorizado, elige 320 o 192 kbps y descarga el MP3. Todo se procesa en tu navegador.</p>
+
+        <section class="converter" aria-label="Conversor de audio">
+          <label class="dropzone" id="dropzone" for="file-input" tabindex="0">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <span class="drop-title">Arrastra tu archivo aquí</span>
+            <span class="drop-subtitle">o <span class="browse">búscalo en tu dispositivo</span></span>
+            <span class="file-types">MP4, WebM, MOV, MP3, WAV · Máximo 100 MB</span>
+            <input id="file-input" type="file" accept="audio/*,video/*">
+          </label>
+
+          <div class="file-card" id="file-card" hidden>
+            <div class="file-icon" aria-hidden="true">♫</div>
+            <div class="file-info">
+              <span class="file-name" id="file-name"></span>
+              <span class="file-meta" id="file-meta"></span>
+            </div>
+            <button class="remove-button" id="remove-button" type="button" aria-label="Quitar archivo">×</button>
+          </div>
+
+          <label class="bitrate-label" for="bitrate">Calidad de MP3</label>
+          <select class="bitrate-select" id="bitrate">
+            <option value="320">320 kbps · Máxima calidad</option>
+            <option value="192">192 kbps · Archivo más ligero</option>
+          </select>
+
+          <div class="status" id="status" role="status" aria-live="polite"></div>
+          <button class="convert-button" id="convert-button" type="button" disabled>
+            Convertir y descargar MP3 <span aria-hidden="true">→</span>
+          </button>
+          <p class="format-note">Elige 320 o 192 kbps. Una tasa mayor crea archivos más pesados.</p>
+        </section>
+
+        <p class="legal-note"><span aria-hidden="true">ⓘ</span> Usa archivos propios o con autorización. No se descargan videos desde YouTube; para tus videos, usa el archivo original o la exportación oficial de YouTube Studio.</p>
+      </section>
+
+      <footer class="site-footer">
+        <p>Privado por diseño <span aria-hidden="true">·</span> Tus archivos permanecen en tu dispositivo</p>
+        <p class="creator">BY: <strong>SAMIL SCRIP</strong></p>
+      </footer>
+    </main>
+  </body>
+</html>
