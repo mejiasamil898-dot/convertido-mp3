@@ -1,4 +1,4 @@
-# CONVERTIDO Mp3
+# CONVERTIDO MP3
 
 Conversor web que procesa archivos de audio y video directamente en el navegador y permite exportarlos como MP3 a 320 o 192 kbps.
 
